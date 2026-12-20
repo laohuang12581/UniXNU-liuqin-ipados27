@@ -47,16 +47,16 @@ gMemoryDescriptor[] = {
   {"Audio DMA",           0xF8000000,  0x00100000,  AddMem,    MEM_RES,      SYS_MEM_CAP,       Reserv,     WRITE_BACK_XN},
   {"DXE Heap",            0xF8100000,  0x07B00000,  AddMem,    SYS_MEM,      SYS_MEM_CAP,       Conv,       WRITE_BACK_XN},
 
-  // High DRAM Regions (12GB Xiaomi Pad 6 Pro full high bank 0x800000000..0xA80000000 = 10.00 GiB):
-  // Place the 6.0 GiB managed window at the top (0x8E8000000..0xA80000000, +384 MiB headroom for
-  // UEFI top-down temp buffers during DarwinBoot) so DarwinWindowStart selects gPhysBase=0x8E8004000
-  // and all remaining high DRAM below gPhysBase (768 MiB + 2,686 MiB, span 3.62 GiB <= 4 GiB)
-  // is safely probed and adopted via darwinboot-memory-outside (~9.37 GiB / ~10.06 GB total).
+  // High DRAM Regions (8GB Xiaomi Pad 6 Pro full high bank 0x800000000..0x980000000 = 6.00 GiB):
+  // Place the 4.0 GiB managed window at the top (0x868000000..0x980000000, +384 MiB headroom for
+  // UEFI top-down temp buffers during DarwinBoot) so DarwinWindowStart selects gPhysBase=0x868004000
+  // and all remaining high DRAM below gPhysBase (768 MiB + 638 MiB, span 1.62 GiB <= 4 GiB)
+  // is safely probed and adopted via darwinboot-memory-outside (~5.37 GiB usable high DRAM).
   {"DRAM High Low",       0x800000000, 0x30000000,  AddMem,    SYS_MEM,      SYS_MEM_CAP,       Conv,       WRITE_BACK_XN},
   {"HYP Reserved",        0x830000000, 0x10000000,  AddMem,    SYS_MEM,      SYS_MEM_CAP,       Reserv,     WRITE_BACK_XN},
-  {"DRAM High Outside",   0x840000000, 0xA7E00000,  AddMem,    SYS_MEM,      SYS_MEM_CAP,       Conv,       WRITE_BACK_XN},
-  {"Window Split Guard",  0x8E7E00000, 0x00200000,  AddMem,    SYS_MEM,      SYS_MEM_CAP,       Reserv,     WRITE_BACK_XN},
-  {"DRAM High Main",      0x8E8000000, 0x198000000, AddMem,    SYS_MEM,      SYS_MEM_CAP,       Conv,       WRITE_BACK_XN},
+  {"DRAM High Outside",   0x840000000, 0x27E00000,  AddMem,    SYS_MEM,      SYS_MEM_CAP,       Conv,       WRITE_BACK_XN},
+  {"Window Split Guard",  0x867E00000, 0x00200000,  AddMem,    SYS_MEM,      SYS_MEM_CAP,       Reserv,     WRITE_BACK_XN},
+  {"DRAM High Main",      0x868000000, 0x118000000, AddMem,    SYS_MEM,      SYS_MEM_CAP,       Conv,       WRITE_BACK_XN},
 
   // Other Memory Regions
   {"IMEM Base",           0x14680000,  0x0002A000,  NoHob,     MMAP_IO,      INITIALIZED,       Conv,       NS_DEVICE},

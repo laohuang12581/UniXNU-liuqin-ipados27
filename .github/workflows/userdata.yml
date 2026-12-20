@@ -5,6 +5,16 @@ name: macOS userdata image (liuqin)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "GitHub-hosted macOS runner for AEA decryption and SHNGROOT assembly"
+        required: false
+        default: "macos-15-intel"
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-26
+          - macos-15
 
 permissions:
   contents: read
@@ -24,17 +34,21 @@ defaults:
 
 jobs:
   userdata:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 360
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - name: Select newest Xcode 26 SDK
+      - name: Select newest Xcode SDK (optional)
         run: |
-          XCODE_DIR=$(ls -d /Applications/Xcode_26*.app/Contents/Developer /Applications/Xcode.app/Contents/Developer 2>/dev/null | sort -V | tail -1)
-          echo "DEVELOPER_DIR=$XCODE_DIR" >> "$GITHUB_ENV"
-          echo "Using DEVELOPER_DIR=$XCODE_DIR"
+          XCODE_DIR=$(ls -d /Applications/Xcode_26*.app/Contents/Developer /Applications/Xcode.app/Contents/Developer 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XCODE_DIR" ]; then
+            echo "DEVELOPER_DIR=$XCODE_DIR" >> "$GITHUB_ENV"
+            echo "Using DEVELOPER_DIR=$XCODE_DIR"
+          else
+            echo "No Xcode app found; proceeding with system CLI tools"
+          fi
 
       - name: Check out UniXNU-liuqin (device repo)
         uses: actions/checkout@v4
@@ -125,7 +139,7 @@ jobs:
           name: liuqin-userdata-aa
           path: UniXNU/out/liuqin/*/*/userdata/parts/aa/*
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
 
       - name: Upload userdata chunks B
         uses: actions/upload-artifact@v4
@@ -133,7 +147,7 @@ jobs:
           name: liuqin-userdata-ab
           path: UniXNU/out/liuqin/*/*/userdata/parts/ab/*
           if-no-files-found: warn
-          retention-days: 3
+          retention-days: 7
 
       - name: Clean Apple inputs
         if: always()

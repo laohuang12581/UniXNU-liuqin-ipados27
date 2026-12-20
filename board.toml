@@ -5,18 +5,18 @@ name = "liuqin"
 soc = "SM8475"
 soc_source = "sm8475"
 os_profile = "ipados-27.0.1-24A446"
-description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 12GB/512GB)"
+description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 8GB/256GB)"
 # Maps device package/ to tree/kits/sheng as required by build-sheng-source-storage.py.
 kit = "sheng"
 
 [userdata]
-# Measured on this 12GB + 512GB Xiaomi Pad 6 Pro (liuqin) via fastboot getvar all (2026-11-24):
+# Standard 256GB Xiaomi Pad 6 Pro (liuqin) LUN 0 GPT layout:
 #   logical-block-size = 0x1000 (4096 bytes)
-#   partition-size:userdata = 0x73D3DFB000 bytes (463.31 GiB = 0x73D3DFB 4 KiB sectors)
-# Standard liuqin LUN 0 GPT places userdata (sda35) at first_lba = 0x2A1600 (2758144):
-#   last_lba = 0x2A1600 + 0x73D3DFB - 1 = 0x76753FA (124212218)
+#   partition-size:userdata = 0x383DDFB000 bytes (224.967 GiB = 0x383DDFB 4 KiB sectors)
+#   first_lba = 0x2A1600 (2758144)
+#   last_lba = 0x2A1600 + 0x383DDFB - 1 = 0x3ADF3FA (61731834)
 first_lba = 2758144
-last_lba = 124212218
+last_lba = 61731834
 lba_bytes = 4096
 
 [components]
@@ -171,7 +171,7 @@ dtb_node = [
 [payload]
 volume = "LIUQINESP"
 size_mib = 160
-timeout = 1
+timeout = 3
 root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
 loader = "firmware"
 title = "iPadOS 27 (liuqin)"
@@ -246,7 +246,7 @@ kernel_args = [
 tool = "scripts/build-boot-runtime.py"
 target = "ios27"
 build = "24A446"
-data_gib = 440
+data_gib = 200
 skip_setup = true
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 wallpapers = ["ipados27", "ipados27-floating"]
@@ -260,13 +260,19 @@ bluetooth_target = "ios27"
 FORCE_SOFTWARE_RENDERER = "0"
 CI_ENABLE_METAL_GPU = "0"
 
+[payload.install]
+title = "Install and boot (Reset Data)"
+confirm = "ERASE all iPadOS user data and initialize Data?"
+confirm_titles = ["Initialize Data, skip Hello, boot", "Initialize Data, show Hello, boot"]
+confirm_args = ["data-reset=1", "data-reset=2"]
+
 [payload.adt]
 # Matches Apple iPad17,3 (0x8142) from profiles/os/ipados-27.0.1-24A446/profile.toml.
 chip_id = "8142"
-# 6.0 GiB managed span at 0x8DC000000..0xA60000000 + ~3.2 GiB outside high-DRAM adoption
-# (0x800000000..0x830000000 + 0x840000000..0x8DBE00000) via darwinboot-memory-outside (~9.2 GiB total).
+# 4.0 GiB managed span at 0x868000000..0x980000000 + ~1.62 GiB outside high-DRAM adoption
+# (0x800000000..0x830000000 + 0x840000000..0x867E00000) via darwinboot-memory-outside (~5.37 GiB high DRAM).
 # Keep low 32-bit DDR (0x80000000..0x100000000) out of the outside table so the span stays <= 4 GiB.
-owned_memory_size = "0x180000000"
+owned_memory_size = "0x100000000"
 owned_memory_excluded_ranges = 64
 owned_memory_outside_ranges = 64
 owned_memory_outside_reserved = ["0x80000000:0x80000000"]

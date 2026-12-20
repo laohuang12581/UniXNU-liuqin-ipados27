@@ -15,6 +15,14 @@ on:
         options:
           - full
           - kernel
+      runner:
+        description: "GitHub-hosted macOS runner"
+        required: false
+        default: "macos-26"
+        type: choice
+        options:
+          - macos-26
+          - macos-15
 
 permissions:
   contents: read
@@ -34,7 +42,7 @@ defaults:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device
@@ -164,7 +172,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: UniXNU/build/liuqin-data.dbr
-          key: liuqin-data-seed-v2-440g-24A446
+          key: liuqin-data-seed-v2-200g-24A446
 
       - name: Prepare Data seed (--skip-setup)
         id: data
@@ -174,10 +182,10 @@ jobs:
             os_image=$(./unixnu ipsw fetch OS -D ../device | tail -1)
             python3 ../device/scripts/build-liuqin-data-seed.py \
               --unixnu . --os-image "$os_image" \
-              --output build/liuqin-data.dbr --gib 440 --build 24A446 --skip-setup
+              --output build/liuqin-data.dbr --gib 200 --build 24A446 --skip-setup
           else
             python3 ../device/scripts/build-liuqin-data-seed.py \
-              --unixnu . --output build/liuqin-data.dbr --gib 440 --build 24A446 \
+              --unixnu . --output build/liuqin-data.dbr --gib 200 --build 24A446 \
               --skip-setup --if-missing
           fi
 
@@ -207,7 +215,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: UniXNU/build/liuqin-data.dbr
-          key: liuqin-data-seed-v2-440g-24A446
+          key: liuqin-data-seed-v2-200g-24A446
 
       - name: Build liuqin.dtb
         id: dtb
@@ -326,8 +334,119 @@ jobs:
         run: |
           ./unixnu bootimg -D ../device --uefi ../uefi-sheng \
             --dtb ../device/build/liuqin/liuqin.dtb
-          ls -lh out/liuqin/*/*/boot/boot.img
-          shasum -a 256 out/liuqin/*/*/boot/boot.img
+          BOOT_IMG=$(find out/liuqin -path '*/boot/boot.img' | head -1)
+          PAYLOAD_IMG=$(find out/liuqin -path '*/payload/payload.img' | head -1)
+          test -n "$BOOT_IMG" && test -n "$PAYLOAD_IMG"
+          BOOT_DIR=$(dirname "$BOOT_IMG")
+          PAYLOAD_DIR=$(dirname "$PAYLOAD_IMG")
+          cp "$BOOT_IMG" "$BOOT_DIR/boot-tianma.img"
+
+          python3 - "$PAYLOAD_IMG" "$PAYLOAD_DIR" "$BOOT_DIR" <<'PY'
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          import tempfile
+          import tomllib
+          from pathlib import Path
+
+          base_payload = Path(sys.argv[1])
+          payload_dir = Path(sys.argv[2])
+          boot_dir = Path(sys.argv[3])
+          env = dict(os.environ, MTOOLS_SKIP_CHECK="1", TZ="UTC")
+          MAX_BOOT_BYTES = 201326592  # 192 MiB boot_a partition limit
+
+          base_toml = subprocess.check_output(
+              ["mtype", "-i", str(base_payload), "::/EFI/UniXNU/unixnu.toml"],
+              env=env, text=True
+          )
+          assert "touch-fw=1" in base_toml, "base unixnu.toml missing touch-fw=1"
+          base_parsed = tomllib.loads(base_toml)
+          assert any(e.get("id") == "xnu" for e in base_parsed.get("entry", [])), "missing xnu entry"
+
+          variants = [
+              ("boot-csot.img", "0", False),
+              ("boot-tianma-first-boot-reset.img", "1", True),
+              ("boot-csot-first-boot-reset.img", "0", True),
+          ]
+
+          for out_name, touch_fw, add_reset in variants:
+              text = base_toml
+              if touch_fw == "0":
+                  text = text.replace("touch-fw=1", "touch-fw=0")
+                  assert "touch-fw=1" not in text, f"{out_name}: leftover touch-fw=1"
+              if add_reset:
+                  # Append data-reset=1 only to the args = "..." line inside the id = "xnu" entry.
+                  lines = text.splitlines(keepends=True)
+                  in_xnu = False
+                  updated = False
+                  for idx, line in enumerate(lines):
+                      stripped = line.strip()
+                      if stripped == "[[entry]]":
+                          in_xnu = False
+                      elif stripped == 'id = "xnu"':
+                          in_xnu = True
+                      elif in_xnu and stripped.startswith('args = "') and stripped.endswith('"'):
+                          m = re.match(r'^(args = ")(.*)("(\r?\n)?)$', line)
+                          assert m, f"unexpected args line: {line!r}"
+                          if "data-reset=" not in m.group(2):
+                              lines[idx] = f'{m.group(1)}{m.group(2)} data-reset=1{m.group(3)}'
+                          updated = True
+                          break
+                  assert updated, f"{out_name}: failed to patch xnu args"
+                  text = "".join(lines)
+
+              derived_payload = payload_dir / f"payload-{out_name[:-4]}.img"
+              shutil.copyfile(base_payload, derived_payload)
+              with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as tf:
+                  tf.write(text)
+                  tmp_toml = Path(tf.name)
+              try:
+                  subprocess.run(
+                      ["mcopy", "-o", "-i", str(derived_payload), str(tmp_toml), "::/EFI/UniXNU/unixnu.toml"],
+                      env=env, check=True
+                  )
+              finally:
+                  tmp_toml.unlink(missing_ok=True)
+
+              verified_text = subprocess.check_output(
+                  ["mtype", "-i", str(derived_payload), "::/EFI/UniXNU/unixnu.toml"],
+                  env=env, text=True
+              )
+              parsed = tomllib.loads(verified_text)
+              for entry in parsed.get("entry", []):
+                  if "args" in entry:
+                      args_str = entry["args"]
+                      assert len(args_str) <= 1000, f"{out_name} entry {entry.get('id')}: args len {len(args_str)} > 1000"
+                      assert f"touch-fw={touch_fw}" in args_str.split(), f"{out_name} entry {entry.get('id')}: wrong touch-fw"
+                      if entry.get("id") == "xnu":
+                          has_reset = "data-reset=1" in args_str.split()
+                          assert has_reset == add_reset, f"{out_name}: data-reset mismatch ({has_reset} != {add_reset})"
+
+              out_img = boot_dir / out_name
+              subprocess.run(
+                  ["./unixnu", "bootimg", "-D", "../device", "--uefi", "../uefi-sheng",
+                   "--dtb", "../device/build/liuqin/liuqin.dtb",
+                   "--ramdisk", str(derived_payload), "--output", str(out_img)],
+                  check=True
+              )
+              print(f"Verified {out_name}: touch-fw={touch_fw}, first-boot-reset={add_reset}")
+
+          expected = [
+              "boot-tianma.img",
+              "boot-csot.img",
+              "boot-tianma-first-boot-reset.img",
+              "boot-csot-first-boot-reset.img",
+          ]
+          for name in expected:
+              size = (boot_dir / name).stat().st_size
+              assert 0 < size <= MAX_BOOT_BYTES, f"{name}: size {size} exceeds 192 MiB ({MAX_BOOT_BYTES})"
+              print(f"{name}: {size} bytes ({size / (1024 * 1024):.2f} MiB)")
+          PY
+
+          (cd "$BOOT_DIR" && shasum -a 256 boot-tianma.img boot-csot.img boot-tianma-first-boot-reset.img boot-csot-first-boot-reset.img | tee SHA256SUMS.txt)
+          ls -lh "$BOOT_DIR"/boot-*.img
 
       - name: Upload boot.img & kernel diagnostics
         if: always() && steps.bootimg.outcome == 'success'
@@ -335,7 +454,11 @@ jobs:
         with:
           name: liuqin-ipados27-bootimg
           path: |
-            UniXNU/out/liuqin/*/*/boot/boot.img
+            UniXNU/out/liuqin/*/*/boot/boot-tianma.img
+            UniXNU/out/liuqin/*/*/boot/boot-csot.img
+            UniXNU/out/liuqin/*/*/boot/boot-tianma-first-boot-reset.img
+            UniXNU/out/liuqin/*/*/boot/boot-csot-first-boot-reset.img
+            UniXNU/out/liuqin/*/*/boot/SHA256SUMS.txt
             UniXNU/out/liuqin/*/*/payload/payload.json
             UniXNU/out/liuqin/*/*/kernel/kernel.json
             UniXNU/build/liuqin-data.dbr.json
