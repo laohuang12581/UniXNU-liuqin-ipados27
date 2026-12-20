@@ -31,6 +31,7 @@ extern volatile uint32_t native_gpu_dcvs[15];
 extern volatile uint8_t native_thermal_cap[2] __attribute__((weak_import));
 extern volatile uint32_t native_hid_input_events[8] __attribute__((weak_import));
 extern volatile int32_t native_backlight_stats[16] __attribute__((weak_import));
+extern volatile uint32_t native_adreno_io_coherent, native_adreno_owned_coherent;
 }
 
 namespace {
