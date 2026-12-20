@@ -9,11 +9,11 @@ on:
       runner:
         description: "GitHub-hosted macOS runner for AEA decryption and SHNGROOT assembly"
         required: false
-        default: "macos-15-intel"
+        default: "macos-26"
         type: choice
         options:
-          - macos-15-intel
           - macos-26
+          - macos-15-intel
           - macos-15
 
 permissions:
@@ -34,7 +34,7 @@ defaults:
 
 jobs:
   userdata:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     env:
       UNIXNU_DEVICE: ${{ github.workspace }}/device
@@ -84,12 +84,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install host tools
-        run: |
-          brew install llvm lld mtools dtc blacktop/tap/ipsw
-          if ! command -v unifdef >/dev/null; then
-            brew install unifdef
-            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
-          fi
+        run: brew install blacktop/tap/ipsw
 
       - name: Report toolchain and disk
         run: |

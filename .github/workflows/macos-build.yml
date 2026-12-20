@@ -225,7 +225,10 @@ jobs:
       - name: Fetch Ath12kWifi shared ABI & Linux v7.0.14 ath11k/MHI/QMI sources
         id: wifi-src
         run: |
-          git clone --depth 1 https://github.com/UniXNU/Ath12kWifi.git ath12k-shared
+          mkdir -p ath12k-shared
+          git -C ath12k-shared init
+          git -C ath12k-shared fetch --depth 1 https://github.com/UniXNU/Ath12kWifi.git 61c3fac122ccfdc54c4adc70eae93c545918928c
+          git -C ath12k-shared checkout FETCH_HEAD
           git clone --depth 1 --branch v7.0.14 --filter=blob:none --sparse https://github.com/gregkh/linux.git linux-ath11k
           git -C linux-ath11k sparse-checkout set \
             drivers/net/wireless/ath \
