@@ -5,17 +5,18 @@ name = "liuqin"
 soc = "SM8475"
 soc_source = "sm8475"
 os_profile = "ipados-27.0.1-24A446"
-description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 8GB/256GB)"
+description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 8GB/256GB dual-boot: ipados)"
 # Maps device package/ to tree/kits/sheng as required by build-sheng-source-storage.py.
 kit = "sheng"
 
 [userdata]
-# Standard 256GB Xiaomi Pad 6 Pro (liuqin) LUN 0 GPT layout:
+# 256GB Xiaomi Pad 6 Pro (liuqin) LUN 0 GPT dual-boot layout (1 MiB aligned):
 #   logical-block-size = 0x1000 (4096 bytes)
-#   partition-size:userdata = 0x383DDFB000 bytes (224.967 GiB = 0x383DDFB 4 KiB sectors)
-#   first_lba = 0x2A1600 (2758144)
-#   last_lba = 0x2A1600 + 0x383DDFB - 1 = 0x3ADF3FA (61731834)
-first_lba = 2758144
+#   Android userdata = 0x2A1600..0x21DF3FF (124.967 GiB)
+#   iPadOS ipados    = 0x21DF400..0x3ADF3FA (100.00 GiB = 26214395 4 KiB sectors)
+#   first_lba = 0x21DF400 (35517440)
+#   last_lba  = 0x3ADF3FA (61731834)
+first_lba = 35517440
 last_lba = 61731834
 lba_bytes = 4096
 
@@ -246,7 +247,7 @@ kernel_args = [
 tool = "scripts/build-boot-runtime.py"
 target = "ios27"
 build = "24A446"
-data_gib = 200
+data_gib = 80
 skip_setup = true
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 wallpapers = ["ipados27", "ipados27-floating"]
