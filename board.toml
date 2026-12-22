@@ -5,22 +5,18 @@ name = "liuqin"
 soc = "SM8475"
 soc_source = "sm8475"
 os_profile = "ipados-27.0.1-24A446"
-description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 8GB/256GB)"
+description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 8GB/256GB dual-boot: ipados)"
 # Maps device package/ to tree/kits/sheng as required by build-sheng-source-storage.py.
 kit = "sheng"
 
 [userdata]
-# Measured on this 8 GB + 256 GB Xiaomi Pad 6 Pro (liuqin) on 2026-12-14, read-only over adb
-# (no partition was written):
+# 256GB Xiaomi Pad 6 Pro (liuqin) LUN 0 GPT 50/50 dual-boot layout (1 MiB aligned):
 #   logical-block-size = 4096
-#   blockdev --getsize64 /dev/block/sda35 = 241,556,238,336 bytes
-#     = 0x383DDFB 4 KiB sectors = 224.967 GiB
-#   /sys/block/sda/sda35/start = 22,065,152 (512-byte sectors) = 0x2A1600 in 4 KiB sectors,
-#     the same first_lba the 512 GB unit has, so only the end differs.
-#   last_lba = 0x2A1600 + 0x383DDFB - 1 = 0x3ADF3FA (61,731,834)
-# /data reports 58,973,179 f2fs blocks; the 512-block difference is f2fs's own
-# metadata, not a smaller partition, so the GPT end above is the value to use.
-first_lba = 2758144
+#   Android userdata (/dev/block/sda35) = 0x2A1600..0x1EC04FF (112.4834 GiB)
+#   iPadOS ipados    (/dev/block/sda36) = 0x1EC0500..0x3ADF3FA (112.4834 GiB)
+#   first_lba = 0x1EC0500 (32244992)
+#   last_lba  = 0x3ADF3FA (61731834)
+first_lba = 32244992
 last_lba = 61731834
 lba_bytes = 4096
 
@@ -253,7 +249,7 @@ kernel_args = [
 tool = "scripts/build-boot-runtime.py"
 target = "ios27"
 build = "24A446"
-data_gib = 200
+data_gib = 80
 skip_setup = true
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 wallpapers = ["ipados27", "ipados27-floating"]
