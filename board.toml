@@ -284,9 +284,16 @@ packed_data_ramdisk = true
 persistent_data = true
 unique_chip_id = "required"
 
+[adt.root.string]
+"model-number" = "23046RP50C"
+"region-info" = "CH/A"
+"regulatory-model-number" = "23046RP50C"
+
 [adt.product.string]
 model = "J820AP"
 artwork-display-gamut = "sRGB"
+"product-name" = "Xiaomi Pad 6 Pro"
+"product-description" = "Xiaomi Pad 6 Pro"
 
 [adt.product.u32]
 thin-bezel = 1
