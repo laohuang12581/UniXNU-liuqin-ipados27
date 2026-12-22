@@ -83,7 +83,7 @@ enum {
   kCardCaps = 12, kState = 13, kPhyMode = 14, kOpMode = 15, kRssi = 16, kNoise = 17, kPower = 19, kAssociate = 20, kAssociateResult = 21,
   kDisassociate = 22, kSupportedChannels = 27, kLocale = 28, kDeauth = 29, kDriverVersion = 43, kHardwareVersion = 44, kCountryCode = 51,
   kRadioInfo = 54, kScanReqMultiple = 86, kScanCacheClear = 90, kCurrentNetwork = 103, kRssiBounds = 106, kChannelsInfo = 207, kHwSupportedChannels = 254,
-  kAbortScan = 382,
+  kAbortScan = 382, kFilterMonitorEvents = 564,
 };
 // The scan request's type field (offset 0x34): 3 asks for the results already held; the framework reads them at once, without waiting
 // for the scan-done event.
@@ -714,6 +714,7 @@ int apple80211(bool set, apple80211req &rq) {
     case kDisassociate: case kDeauth: log(6, "wifi-net: leave"); disconnect_user(); return 0;
     case kScanCacheClear: case kLocale: case kCountryCode: case kPowerSave: case kAuthType: case kCipherKey: return 0;
     case kAbortScan: return 0;   // accepted; a running scan still runs to its end (seconds) and reports it
+    case kFilterMonitorEvents: return 0;   // accepted so WiFiDeviceScheduleWithQueue creates dynamicStoreRef (fixes 60s PrimaryTimeout drop)
     default: return EOPNOTSUPP;
     }
   }
