@@ -82,7 +82,7 @@ enum {
   kSsid = 1, kAuthType = 2, kCipherKey = 3, kChannel = 4, kPowerSave = 5, kTxPower = 7, kRate = 8, kBssid = 9, kScanReq = 10, kScanResult = 11,
   kCardCaps = 12, kState = 13, kPhyMode = 14, kOpMode = 15, kRssi = 16, kNoise = 17, kPower = 19, kAssociate = 20, kAssociateResult = 21,
   kDisassociate = 22, kSupportedChannels = 27, kLocale = 28, kDeauth = 29, kDriverVersion = 43, kHardwareVersion = 44, kCountryCode = 51,
-  kRadioInfo = 54, kScanReqMultiple = 86, kScanCacheClear = 90, kCurrentNetwork = 103, kChannelsInfo = 207, kHwSupportedChannels = 254,
+  kRadioInfo = 54, kScanReqMultiple = 86, kScanCacheClear = 90, kCurrentNetwork = 103, kRssiBounds = 106, kChannelsInfo = 207, kHwSupportedChannels = 254,
   kAbortScan = 382,
 };
 // The scan request's type field (offset 0x34): 3 asks for the results already held; the framework reads them at once, without waiting
@@ -430,6 +430,20 @@ void note_packet(void *context, size_t length, nw_packet_reader reader, bool out
     uint8_t frame[2000]; if (!reader(context, 0, frame, length)) note_frame(frame, length, out);
   } else note_frame(header, peek, out);
 }
+bool is_bpf_control_frame(const uint8_t *e, size_t n) {
+  if (n < 14) return false;
+  const unsigned type = e[12] << 8 | e[13];
+  if (type == 0x0806) return true;   // ARP (configd arp_client / service_resolve_router)
+  if (type == 0x0800 && n >= 42 && e[23] == 17) {
+    const unsigned ihl = (e[14] & 15) * 4;
+    if (ihl >= 20 && n >= 14 + ihl + 8) {
+      const uint8_t *udp = e + 14 + ihl;
+      const unsigned sp = udp[0] << 8 | udp[1], dp = udp[2] << 8 | udp[3];
+      if ((sp == 67 || sp == 68) && (dp == 67 || dp == 68)) return true;   // DHCP (bootp_client)
+    }
+  }
+  return false;
+}
 void on_rx_packet(void *context, size_t length, nw_packet_reader reader) {
 #if SHENG_WIFI_ETHERNET
   if (!gIf) gIf = sheng_ethernet_ifnet();
@@ -465,6 +479,9 @@ void on_rx_packet(void *context, size_t length, nw_packet_reader reader) {
   note_frame(frame, held, false);
   if (gRxProfile) note_order(frame, held);
   mbuf_pkthdr_setlen(m, length); mbuf_pkthdr_setrcvif(m, gIf);
+#if !SHENG_WIFI_ETHERNET
+  if (!mbuf_next(m) && is_bpf_control_frame(frame, held)) bpf_tap_in(gIf, DLT_EN10MB, m, nullptr, 0);
+#endif
   mbuf_pkthdr_setheader(m, mbuf_data(m)); mbuf_adj(m, 14);   // the stack wants the Ethernet header apart from the payload
   mbuf_setnextpkt(m, nullptr);
   if (gRxTail) mbuf_setnextpkt(gRxTail, m); else gRxHead = m;
@@ -595,7 +612,15 @@ int apple80211(bool set, apple80211req &rq) {
   uint32_t *w = reinterpret_cast<uint32_t *>(out.raw);
   if (set) {
     switch (type) {
-    case kPower: { uint32_t in[6]; if (copy_in(rq, in, sizeof in)) return EFAULT; gUserJoin = true; gPower = in[2] != 0; log(6, "wifi-net: power set %u", in[2]); if (!gPower) disconnect_user(); nw_wifi_power(gPower); sheng_wifi_wake(); post_event(kEvPowerChanged, nullptr, 0); return 0; }
+    case kPower: {
+      uint32_t in[6]; if (copy_in(rq, in, sizeof in)) return EFAULT;
+      gUserJoin = true; gPower = in[2] != 0;
+      log(6, "wifi-net: power set %u (soft)", in[2]);
+      if (!gPower) disconnect_user();
+      else { gLinkSuppressed = false; sheng_wifi_wake(); }
+      post_event(kEvPowerChanged, nullptr, 0);
+      return 0;
+    }
     case kScanReq: case kScanReqMultiple: {
       if (!gPower) return ENETDOWN;
       if (gLinkSuppressed) {
@@ -707,6 +732,9 @@ int apple80211(bool set, apple80211req &rq) {
     if (type == kRssi && st.state != NW_STA_UP) return ENOENT;
     const uint32_t v = static_cast<uint32_t>(type == kRssi ? static_cast<int32_t>(st.signal_dbm) : -95);
     w[0] = 1; w[1] = 1; w[2] = 0; for (int i = 3; i < 13; i++) w[i] = v; return copy_out(rq, w, 13 * 4); }
+  case kRssiBounds: {   // {version, min, max, threshold} in dBm (required by 24A446 CoreWiFi auto-join)
+    const int32_t b[4] = { 1, -127, 0, -80 };
+    return copy_out(rq, b, sizeof b); }
   case kRate: return answer_value(rq, st.state == NW_STA_UP ? st.tx_rate_100kbps / 10 : 0);
   case kTxPower: return answer_value(rq, 15);
   case kDriverVersion: case kHardwareVersion: { const char *v = type == kDriverVersion ? "nativewifi 1" : "QCA6490"; strlcpy(reinterpret_cast<char *>(out.raw), v, 256); return copy_out(rq, out.raw, 256); }

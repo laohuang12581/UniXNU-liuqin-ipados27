@@ -197,6 +197,47 @@ def main():
     (gen / 'hw.c').unlink()
     (gen / 'hw.c').write_text(hw_src.replace(reo_old, reo_new))
 
+    # Clear cached ar->hw_rate_code on disassoc / early vdev stop and guard
+    # start_vdev_delay against applying a stale 2.4 GHz CCK management rate
+    # to a 5/6 GHz vdev (which triggers QCA6490 MHI_CB_EE_RDDM on 5 GHz Auth TX
+    # after a 2.4 GHz -> 5 GHz reconnect).
+    mac_src = (source / 'mac.c').read_text()
+    disassoc_old = '\tarvif->is_up = false;\n\n\tmemset(&arvif->rekey_data, 0, sizeof(arvif->rekey_data));'
+    disassoc_new = '\tarvif->is_up = false;\n\tar->hw_rate_code = 0;\n\n\tmemset(&arvif->rekey_data, 0, sizeof(arvif->rekey_data));'
+    if mac_src.count(disassoc_old) != 1:
+        raise RuntimeError(f'ath11k mac.c disassoc marker differs (count={mac_src.count(disassoc_old)})')
+    mac_src = mac_src.replace(disassoc_old, disassoc_new, 1)
+
+    stop_old = '\tarvif->is_started = false;\n\n\t/* TODO: Setup ps and cts/rts protection */\n\treturn 0;\n}'
+    stop_new = '\tarvif->is_started = false;\n\tar->hw_rate_code = 0;\n\n\t/* TODO: Setup ps and cts/rts protection */\n\treturn 0;\n}'
+    if mac_src.count(stop_old) != 1:
+        raise RuntimeError(f'ath11k mac.c stop_vdev_early marker differs (count={mac_src.count(stop_old)})')
+    mac_src = mac_src.replace(stop_old, stop_new, 1)
+
+    rate_old = (
+        '\t/* Reconfigure hardware rate code since it is cleared by firmware.\n'
+        '\t */\n'
+        '\tif (ar->hw_rate_code > 0) {\n'
+        '\t\tu32 vdev_param = WMI_VDEV_PARAM_MGMT_RATE;'
+    )
+    rate_new = (
+        '\t/* Reconfigure hardware rate code since it is cleared by firmware,\n'
+        '\t * but never apply a stale 2.4 GHz CCK rate on a 5/6 GHz vdev.\n'
+        '\t */\n'
+        '\tif (ar->hw_rate_code > 0 &&\n'
+        '\t    arvif->chanctx.def.chan &&\n'
+        '\t    arvif->chanctx.def.chan->band != NL80211_BAND_2GHZ &&\n'
+        '\t    (((ar->hw_rate_code >> ATH11K_RC_PREAMBLE_OFFSET) & 0x7) == WMI_RATE_PREAMBLE_CCK))\n'
+        '\t\tar->hw_rate_code = 0;\n'
+        '\tif (ar->hw_rate_code > 0) {\n'
+        '\t\tu32 vdev_param = WMI_VDEV_PARAM_MGMT_RATE;'
+    )
+    if mac_src.count(rate_old) != 1:
+        raise RuntimeError(f'ath11k mac.c start_vdev_delay rate marker differs (count={mac_src.count(rate_old)})')
+    mac_src = mac_src.replace(rate_old, rate_new, 1)
+    (gen / 'mac.c').unlink()
+    (gen / 'mac.c').write_text(mac_src)
+
     mac = (shared / 'src/nw_mac80211.c').read_text()
     mac += r"""
 struct ieee80211_sta *ieee80211_find_sta_by_ifaddr(struct ieee80211_hw *hw, const u8 *addr, const u8 *local) {
