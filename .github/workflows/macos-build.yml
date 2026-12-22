@@ -145,7 +145,7 @@ jobs:
             UniXNU/build/liuqin-runtime-cache/gpuaddon.bin
             UniXNU/build/liuqin-runtime-cache/owner-trust.bundle
             UniXNU/build/liuqin-runtime-cache/appsync-signer
-          key: liuqin-runtime-v1-24A446-${{ hashFiles('device/patches/metal2vulkan*.patch', 'device/patches/unixnu/0004-*.patch') }}
+          key: liuqin-runtime-v2-24A446-${{ hashFiles('device/patches/metal2vulkan*.patch', 'device/patches/adrenometal/*.patch', 'device/patches/unixnu/0004-*.patch', 'device/patches/unixnu/0007-*.patch', 'device/patches/unixnu/0010-*.patch') }}
 
       - name: Install Rust 1.98.0 + rust-src (for AdrenoMetal bridge)
         if: ${{ (inputs.steps == 'full' || inputs.steps == '') && steps.runtime-cache.outputs.cache-hit != 'true' }}
@@ -179,10 +179,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: UniXNU/build/liuqin-data.dbr
-          # Keyed by the seed's size: --gib 440 built a 440 GiB Data container for the
-          # 512 GB unit. The 256 GB unit's userdata is 224.967 GiB, so the seed is
-          # rebuilt at 200 GiB and must not reuse the old cache entry.
-          key: liuqin-data-seed-v2-200g-24A446
+          # Keyed by the seed's size: 80 GiB Data container for the 50/50 dual-boot
+          # ipados partition (112.4834 GiB), reusing existing Data UUID.
+          key: liuqin-data-seed-v2-80g-24A446
 
       - name: Prepare Data seed (--skip-setup)
         id: data
@@ -192,10 +191,10 @@ jobs:
             os_image=$(./unixnu ipsw fetch OS -D ../device | tail -1)
             python3 ../device/scripts/build-liuqin-data-seed.py \
               --unixnu . --os-image "$os_image" \
-              --output build/liuqin-data.dbr --gib 200 --build 24A446 --skip-setup
+              --output build/liuqin-data.dbr --gib 80 --build 24A446 --skip-setup
           else
             python3 ../device/scripts/build-liuqin-data-seed.py \
-              --unixnu . --output build/liuqin-data.dbr --gib 200 --build 24A446 \
+              --unixnu . --output build/liuqin-data.dbr --gib 80 --build 24A446 \
               --skip-setup --if-missing
           fi
 
@@ -225,7 +224,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: UniXNU/build/liuqin-data.dbr
-          key: liuqin-data-seed-v2-200g-24A446
+          key: liuqin-data-seed-v2-80g-24A446
 
       - name: Build liuqin.dtb
         id: dtb
@@ -352,7 +351,7 @@ jobs:
             UniXNU/build/liuqin-runtime-cache/gpuaddon.bin
             UniXNU/build/liuqin-runtime-cache/owner-trust.bundle
             UniXNU/build/liuqin-runtime-cache/appsync-signer
-          key: liuqin-runtime-v1-24A446-${{ hashFiles('device/patches/metal2vulkan*.patch', 'device/patches/unixnu/0004-*.patch') }}
+          key: liuqin-runtime-v2-24A446-${{ hashFiles('device/patches/metal2vulkan*.patch', 'device/patches/adrenometal/*.patch', 'device/patches/unixnu/0004-*.patch', 'device/patches/unixnu/0007-*.patch', 'device/patches/unixnu/0010-*.patch') }}
 
       - name: Build boot.img
         id: bootimg
