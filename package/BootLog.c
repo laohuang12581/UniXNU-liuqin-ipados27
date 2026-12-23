@@ -89,6 +89,8 @@ extern volatile int32_t armcpu_sleep_last_cpu_off_rc __attribute__((weak_import)
 extern volatile int32_t native_backlight_stats[16] __attribute__((weak_import));
 extern volatile uint32_t native_usb_stats[54] __attribute__((weak_import));
 extern volatile int32_t native_adsp_stats[16] __attribute__((weak_import));
+extern volatile int32_t native_slpi_stats[16] __attribute__((weak_import));
+extern char native_slpi_text[96] __attribute__((weak_import));
 extern volatile int32_t native_battery_stats[16] __attribute__((weak_import));
 extern volatile int32_t native_battery_raw[10] __attribute__((weak_import));
 extern volatile uint32_t native_board_clock[16] __attribute__((weak_import));
@@ -397,6 +399,19 @@ static size_t compose_slot(char *out, size_t cap, uint32_t slot, unsigned now, c
              &native_board_clock ? native_board_clock[0] : 0u,
              &native_board_clock ? native_board_clock[7] : 0u);
     at = put_line(out, at, cap, row);
+
+    if (&native_slpi_stats && native_slpi_stats[0]) {
+        snprintf(row, sizeof row,
+                 "[slpi] st=%d err=%d bits=0x%x frpc=%d/%d/%d sns=0x%x acc=%d(%d,%d,%d) als=%d(%d) rx=%d scm=%d/%d %s",
+                 native_slpi_stats[0], native_slpi_stats[1], native_slpi_stats[2],
+                 native_slpi_stats[3], native_slpi_stats[4], native_slpi_stats[5],
+                 native_slpi_stats[6], native_slpi_stats[7],
+                 native_slpi_stats[8], native_slpi_stats[9], native_slpi_stats[10],
+                 native_slpi_stats[12], native_slpi_stats[11], native_slpi_stats[15],
+                 native_slpi_stats[13], native_slpi_stats[14],
+                 (&native_slpi_text && native_slpi_text[0]) ? native_slpi_text : "");
+        at = put_line(out, at, cap, row);
+    }
 
     if (&native_dpu_stats && native_dpu_stats[0]) {
         const uint32_t frames = native_dpu_stats[6] - native_dpu_stats[5];

@@ -679,7 +679,7 @@ board_dir = OUT / 'board'
 board_dir.mkdir(exist_ok=True)
 KITS = ROOT / 'kits/sheng'
 board_objects = []
-for stem in ('CpuFreqProbe', 'ThermalProbe', 'BacklightProbe', 'DisplayTimingProbe', 'BoardClock', 'AdspProbe', 'BatteryProbe', 'AudioProbe'):
+for stem in ('CpuFreqProbe', 'ThermalProbe', 'BacklightProbe', 'DisplayTimingProbe', 'BoardClock', 'AdspProbe', 'SlpiProbe', 'BatteryProbe', 'AudioProbe'):
     compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'))
     board_objects.append(board_dir / (stem + '.o'))
 BLUETOOTH = Path(os.environ.get('QCA_BLUETOOTH_DIR') or
@@ -711,6 +711,22 @@ tm_bytes = tm_fw.read_bytes()
 )
 compile_c(board_dir / 'NvtFirmwareTm.c', board_dir / 'NvtFirmwareTm.o')
 board_objects.append(board_dir / 'NvtFirmwareTm.o')
+slpi_fs_candidates = [
+    Path(os.environ['LIUQIN_SENSORS_FS']) if os.environ.get('LIUQIN_SENSORS_FS') else None,
+    DEVICE.parent / 'macvm-cache/liuqin-sensors-fs.zsf1',
+    DEVICE.parent / 'artifacts/liuqin-sensors-fs.zsf1',
+]
+slpi_fs_path = next((p for p in slpi_fs_candidates if p and p.is_file()), None)
+slpi_fs_bytes = slpi_fs_path.read_bytes() if slpi_fs_path else b''
+(board_dir / 'SlpiSensorsFs.c').write_text(
+    '/* Generated local SLPI apps_std sensor registry seed; build output only. */\n#include <stdint.h>\n'
+    f'const uint32_t native_slpi_sensors_fs_size = {len(slpi_fs_bytes)};\n'
+    f'__attribute__((section("__BOOTDATA,__data"))) const uint8_t native_slpi_sensors_fs[{max(1, len(slpi_fs_bytes))}] = {{' +
+    (','.join(str(b) for b in slpi_fs_bytes) if slpi_fs_bytes else '0') + '};\n'
+)
+compile_c(board_dir / 'SlpiSensorsFs.c', board_dir / 'SlpiSensorsFs.o')
+board_objects.append(board_dir / 'SlpiSensorsFs.o')
+print(f'SLPI sensors seed: {slpi_fs_path} ({len(slpi_fs_bytes)} bytes)' if slpi_fs_path else 'SLPI sensors seed: absent (0 bytes)')
 input_objects += board_objects
 
 # USB device & host mode: SM8475 QcomDwc3 subclasses of original AppleUSBXDCI & AppleUSBXHCI on 24A446.
@@ -952,6 +968,8 @@ sources = [
     KITS / 'BoardClock.cpp',
     KITS / 'BoardClock.h',
     KITS / 'AdspProbe.cpp',
+    KITS / 'SlpiProbe.cpp',
+    KITS / 'SlpiStd.h',
     KITS / 'AdspFirmware.c',
     KITS / 'BatteryProbe.cpp',
     KITS / 'ShengBattery.cpp',

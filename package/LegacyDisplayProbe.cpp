@@ -535,6 +535,7 @@ extern void sheng_dpu_probe(void);
 extern void sheng_board_clock_probe(void);
 extern void sheng_usb_probe(void);
 extern void sheng_adsp_probe(void);
+extern void sheng_slpi_probe(void) __attribute__((weak_import));
 extern void sheng_battery_probe(void);
 extern void sheng_audio_probe(void);
 extern "C" void sheng_software_aes_probe(void) __attribute__((weak_import));
@@ -679,6 +680,7 @@ void native_legacy_display_late_probe(void) {
     native_touch_probe();
     sheng_usb_probe();
     sheng_adsp_probe();
+    if (sheng_slpi_probe) sheng_slpi_probe();
     sheng_battery_probe();
     sheng_audio_probe();
     liuqin_adreno_start_optional();

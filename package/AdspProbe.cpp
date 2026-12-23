@@ -57,7 +57,7 @@ constexpr uint32_t kPasAdsp = 1, kRemotePid = 2, kItemIn = 443, kItemOut = 429, 
 constexpr uint32_t kItemGlinkDesc = 478, kItemGlinkTx = 479, kItemGlinkRx = 480, kGlinkFifo = 0x4000;
 constexpr uint32_t kSpiIpcc = 229, kSpiRsc = 5;
 constexpr uint32_t kFatal = 1u << 0, kReady = 1u << 1, kHandover = 1u << 2;
-constexpr uint32_t kEvSmp2p = 1, kEvGlink = 2, kEvAop = 4, kEvRsc = 8, kEvSend = 16;
+constexpr uint32_t kEvSmp2p = 1, kEvGlink = 2, kEvAop = 4, kEvRsc = 8, kEvSend = 16, kEvSlpiQmp = 32;
 constexpr unsigned kClients = 4, kQueue = 8;
 
 struct Window {IOMemoryMap *map; volatile uint8_t *va;};
@@ -111,6 +111,12 @@ namespace {
 ShengAdspChannel gClients[kClients];
 uint32_t gClientCount;
 IOLock *gClientLock;
+IOLock *gSmemLock;
+IOLock *gSlpiQmpLock;
+volatile int32_t gAdspReady;
+volatile int32_t gSlpiQmpReq;
+volatile int32_t gSlpiQmpRc;
+volatile int32_t gSlpiQmpDone;
 
 void wake(uint32_t bits) {
     __atomic_fetch_or(&gPending, bits, __ATOMIC_RELEASE);
@@ -158,15 +164,20 @@ void kickSmp2p() {ring(QCOM_IPCC_CLIENT_LPASS, QCOM_IPCC_SIGNAL_SMP2P);}
 
 // ---- SMEM helpers (allocation under the TCSR hardware mutex) ----
 bool lockSmem() {
+    if (gSmemLock) IOLockLock(gSmemLock);
     // The mutex is held only for the few writes of one allocation by whichever processor has it; it is tried a bounded number of times.
     for (unsigned i = 0; i < 1000; ++i) {
         wr(gMutex, 0, 1);
         if (rd(gMutex, 0) == 1) return true;
         IODelay(10);
     }
+    if (gSmemLock) IOLockUnlock(gSmemLock);
     return false;
 }
-void unlockSmem() {wr(gMutex, 0, 0);}
+void unlockSmem() {
+    wr(gMutex, 0, 0);
+    if (gSmemLock) IOLockUnlock(gSmemLock);
+}
 int allocItem(uint16_t item, uint32_t size) {
     if (!lockSmem()) return -16;
     const int rc = qcom_smem_alloc(&gSmem, &gPart, item, size);
@@ -421,6 +432,28 @@ template <typename F> bool waitUntil(uint32_t ms, F done) {
     }
     return true;
 }
+void serviceSlpiQmp() {
+    const int32_t req = __atomic_exchange_n(&gSlpiQmpReq, 0, __ATOMIC_ACQ_REL);
+    if (!req) return;
+    int32_t rc = -19;
+    if (gQmp.state == QcomQmpOpen) {
+        const char *msg = req > 1 ? "{class: image, res: load_state, name: slpi, val: on}"
+                                  : "{class: image, res: load_state, name: slpi, val: off}";
+        if (qcom_qmp_send(&gQmp, msg) == QcomQmpSending) {
+            if (waitUntil(1000, [] {return qcom_qmp_step(&gQmp) == QcomQmpOpen;})) {
+                rc = 0;
+            } else {
+                qcom_qmp_abandon(&gQmp);
+                rc = -60;
+            }
+        } else {
+            rc = -5;
+        }
+    }
+    __atomic_store_n(&gSlpiQmpRc, rc, __ATOMIC_RELEASE);
+    __atomic_store_n(&gSlpiQmpDone, 1, __ATOMIC_RELEASE);
+    thread_wakeup((event_t)&gSlpiQmpDone);
+}
 
 // ---- client glue (DSP thread side) ----
 void clientState(void *context, QcomGlinkChannel *, int up) {
@@ -604,6 +637,7 @@ bool start() {
         return false;
     }
     stage(StReady);
+    __atomic_store_n(&gAdspReady, 1, __ATOMIC_RELEASE);
     return true;
 }
 
@@ -643,7 +677,9 @@ void adspThread(void *, wait_result_t) {
     for (;;) {
         bool pending = false;
         for (unsigned i = 0; i < gClientCount; ++i) pending |= gClients[i].count != 0;
-        service(waitEvents(pending ? 1000 : 3600u * 1000u) | (pending ? kEvSend : 0));
+        const uint32_t ev = waitEvents(pending ? 1000 : 3600u * 1000u) | (pending ? kEvSend : 0);
+        service(ev);
+        if (ev & kEvSlpiQmp) serviceSlpiQmp();
     }
 }
 }  // namespace
@@ -686,11 +722,49 @@ extern "C" int sheng_adsp_send(ShengAdspChannel *c, const void *data, uint32_t l
     return 0;
 }
 
+extern "C" int sheng_adsp_shared_ready(void) {
+    return __atomic_load_n(&gAdspReady, __ATOMIC_ACQUIRE);
+}
+
+extern "C" int sheng_adsp_smem_lock(void) {
+    if (!__atomic_load_n(&gAdspReady, __ATOMIC_ACQUIRE) || !gMutex.va) return 0;
+    return lockSmem() ? 1 : 0;
+}
+
+extern "C" void sheng_adsp_smem_unlock(void) {
+    if (!gMutex.va) return;
+    unlockSmem();
+}
+
+extern "C" int sheng_adsp_slpi_load_state(int on) {
+    if (!__atomic_load_n(&gAdspReady, __ATOMIC_ACQUIRE) || !gSlpiQmpLock) return -19;
+    IOLockLock(gSlpiQmpLock);
+    __atomic_store_n(&gSlpiQmpDone, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&gSlpiQmpRc, -60, __ATOMIC_RELEASE);
+    __atomic_store_n(&gSlpiQmpReq, on ? 2 : 1, __ATOMIC_RELEASE);
+    wake(kEvSlpiQmp);
+    uint64_t deadline = 0;
+    clock_interval_to_deadline(2500, kMillisecondScale, &deadline);
+    while (!__atomic_load_n(&gSlpiQmpDone, __ATOMIC_ACQUIRE) && mach_absolute_time() < deadline) {
+        assert_wait_timeout((event_t)&gSlpiQmpDone, THREAD_UNINT, 50, kMillisecondScale);
+        if (__atomic_load_n(&gSlpiQmpDone, __ATOMIC_ACQUIRE)) {
+            clear_wait(current_thread(), THREAD_AWAKENED);
+            break;
+        }
+        thread_block(THREAD_CONTINUE_NULL);
+    }
+    const int rc = __atomic_load_n(&gSlpiQmpDone, __ATOMIC_ACQUIRE) ? __atomic_load_n(&gSlpiQmpRc, __ATOMIC_ACQUIRE) : -60;
+    IOLockUnlock(gSlpiQmpLock);
+    return rc;
+}
+
 extern "C" void sheng_adsp_probe(void) {
     unsigned mode = 0;
     if (!PE_parse_boot_argn("adsp", &mode, sizeof mode) || !mode || native_adsp_stats[0]) return;
     gClientLock = IOLockAlloc();
+    gSmemLock = IOLockAlloc();
+    gSlpiQmpLock = IOLockAlloc();
     thread_t thread = nullptr;
-    if (!gClientLock || kernel_thread_start(adspThread, nullptr, &thread) != KERN_SUCCESS) {fail(StMapped, -7); return;}
+    if (!gClientLock || !gSmemLock || !gSlpiQmpLock || kernel_thread_start(adspThread, nullptr, &thread) != KERN_SUCCESS) {fail(StMapped, -7); return;}
     thread_deallocate(thread);
 }
